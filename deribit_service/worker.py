@@ -12,7 +12,16 @@ from .storage import PostgresPriceRepository
 
 
 def create_celery(settings: Settings | None = None) -> Celery:
-    """Создаёт приложение Celery с поминутным расписанием сбора цен в UTC."""
+    """Создаёт приложение Celery для поминутного сбора цен в UTC.
+
+    Регистрирует отдельный запуск для каждого тикера и настраивает до двух
+    повторов при временных ошибках Deribit или операционных ошибках PostgreSQL.
+
+    Аргументы
+
+    - `settings` — настройки брокера, базы данных и клиента Deribit.
+      По умолчанию `Settings()` читает переменные окружения.
+    """
     settings = settings if settings is not None else Settings()
     app = Celery("deribit", broker=settings.celery_broker_url, set_as_current=False)
 
@@ -26,7 +35,15 @@ def create_celery(settings: Settings | None = None) -> Celery:
         time_limit=25,
     )
     def collect_index_price(ticker: str) -> bool:
-        """Получает цену тикера и сообщает, добавилась ли запись в PostgreSQL."""
+        """Запрашивает текущую индексную цену у Deribit и сохраняет её в PostgreSQL.
+
+        Возвращает `True` после вставки или `False`, если за ту же минуту UTC
+        уже сохранена цена этого тикера.
+
+        Аргументы
+
+        - `ticker` — строковый идентификатор индекса `btc_usd` или `eth_usd`.
+        """
         client = DeribitClient(
             settings.deribit_base_url, settings.deribit_timeout_seconds
         )
@@ -53,7 +70,10 @@ def create_celery(settings: Settings | None = None) -> Celery:
 
 
 def main() -> int | None:
-    """Запускает Celery с аргументами командной строки."""
+    """Загружает настройки и передаёт аргументы командной строки в Celery CLI.
+
+    Возвращает код завершения, если Celery его передаёт.
+    """
     return create_celery().start(sys.argv[1:])
 
 

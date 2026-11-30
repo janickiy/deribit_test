@@ -2,26 +2,67 @@
 
 Сервис каждую минуту запрашивает индексы `btc_usd` и `eth_usd` на Deribit и сохраняет цену, тикер и время наблюдения в PostgreSQL. FastAPI отдаёт историю, последнюю цену и снимки за указанный день. Для публичного метода Deribit ключ API не нужен. [Документация `public/get_index_price`](https://docs.deribit.com/api-reference/market-data/public-get_index_price)
 
-## Запуск через Docker Compose
+## Развёртывание через Docker Compose
 
-Понадобятся Docker Engine или Docker Desktop и плагин Docker Compose. В каталоге проекта выполните:
+Понадобятся Git, Docker Engine или Docker Desktop и плагин Docker Compose v2. Проверьте, что Docker запущен.
 
 ```bash
-cp .env.example .env
-docker compose up --build -d
+docker version
+docker compose version
+```
+
+### Установка и запуск
+
+1. Клонируйте репозиторий и подготовьте настройки.
+
+   ```bash
+   git clone https://github.com/janickiy/deribit_test.git
+   cd deribit_test
+   cp .env.example .env
+   ```
+
+2. Проверьте настройки в `.env`. Для запуска на своей машине можно оставить значения по умолчанию. Если порт 8000 занят, укажите свободный `APP_PORT` и используйте его в командах проверки. Перед первым запуском на сервере задайте собственный `POSTGRES_PASSWORD`. По умолчанию API доступен на `127.0.0.1`.
+
+3. Соберите и запустите сервисы.
+
+   ```bash
+   docker compose up --build --wait
+   docker compose ps
+   ```
+
+   У обоих контейнеров должен быть статус `healthy`. В `app` работают FastAPI, Celery Worker, Celery Beat и локальный Redis. `db` запускает PostgreSQL 17. Приложение применяет миграции после того, как PostgreSQL готов принимать подключения.
+
+### Проверка работы
+
+Откройте [Swagger UI](http://127.0.0.1:8000/docs). После ближайшей минутной отметки UTC запросите последние котировки.
+
+```bash
+curl -fsS 'http://127.0.0.1:8000/prices/latest?ticker=btc_usd'
+curl -fsS 'http://127.0.0.1:8000/prices/latest?ticker=eth_usd'
+```
+
+До первой успешной записи `/prices/latest` возвращает `404`. Если котировки не появились, проверьте состояние контейнеров и логи Celery.
+
+```bash
 docker compose ps
+docker compose logs --tail=80 app db
+docker compose exec app supervisorctl -c /etc/deribit-supervisord.conf status
 ```
 
-Compose запускает два контейнера. В `app` работают FastAPI, Celery Worker, Celery Beat и локальный Redis. `db` запускает PostgreSQL 17. Приложение применяет миграции при старте после того, как PostgreSQL готов принимать подключения. В обычном режиме первая запись появится после ближайшей минутной отметки UTC, если Deribit доступен.
+### Обновление и остановка
 
-API слушает `127.0.0.1:8000` на хосте. Интерактивная документация открывается по адресу [Swagger UI](http://127.0.0.1:8000/docs). Измените `APP_BIND` и `APP_PORT` в `.env`, если нужен другой интерфейс или порт. `POSTGRES_PASSWORD` из примера предназначен для локального запуска. Перед развёртыванием на отдельном сервере задайте собственный пароль до первого запуска базы.
+Для обновления подтяните изменения и пересоберите приложение.
 
 ```bash
-docker compose logs -f app
-docker compose down
+git pull --ff-only
+docker compose up --build --wait
 ```
 
-Котировки хранятся в именованном томе `postgres_data` и сохраняются после `docker compose down`. PostgreSQL и Redis доступны внутри развёртывания. Для доступа к PostgreSQL из командной строки можно выполнить `docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`.
+Команда `docker compose down` останавливает контейнеры. Котировки сохраняются в именованном томе `postgres_data`. Подключиться к базе внутри контейнера можно командой ниже.
+
+```bash
+docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
 
 ## HTTP API
 

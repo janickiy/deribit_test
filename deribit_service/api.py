@@ -15,11 +15,27 @@ class PriceReader(Protocol):
     def history(
         self, ticker: Ticker, *, start: int | None = None, end: int | None = None
     ) -> list[IndexPrice]:
-        """Вернуть котировки от новых к старым в диапазоне UNIX-секунд [start, end)."""
+        """Возвращает котировки от новых к старым. При отсутствии записей возвращает
+        пустой список.
+
+        Аргументы
+
+        - `ticker` — тикер индекса `btc_usd` или `eth_usd`.
+        - `start` — нижняя включительная граница в секундах UNIX. По умолчанию `None`
+          снимает нижнее ограничение.
+        - `end` — верхняя исключительная граница в секундах UNIX. По умолчанию `None`
+          снимает верхнее ограничение.
+        """
         ...
 
     def latest(self, ticker: Ticker) -> IndexPrice | None:
-        """Вернуть последнее наблюдение по тикеру или None."""
+        """Возвращает котировку с самым поздним временем наблюдения.
+        При пустой истории возвращает `None`.
+
+        Аргументы
+
+        - `ticker` — тикер индекса `btc_usd` или `eth_usd`.
+        """
         ...
 
 
@@ -32,14 +48,26 @@ class PriceResponse(BaseModel):
 
 
 def _parse_iso_date(value: str) -> date:
-    """Проверить формат YYYY-MM-DD и разобрать календарную дату."""
+    """Проверяет формат и преобразует строку в календарную дату.
+    При неверном формате или несуществующей дате выбрасывает `ValueError`.
+
+    Аргументы
+
+    - `value` — строка с календарной датой в формате `YYYY-MM-DD`.
+    """
     if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value) is None:
         raise ValueError("Expected a calendar date in YYYY-MM-DD format")
     return date.fromisoformat(value)
 
 
 def create_app(*, repository: PriceReader | None = None) -> FastAPI:
-    """Создать приложение с указанным хранилищем и PostgreSQL по умолчанию."""
+    """Создаёт приложение FastAPI и регистрирует маршруты чтения котировок.
+
+    Аргументы
+
+    - `repository` — хранилище для чтения котировок. При `None` фабрика создаёт
+      репозиторий PostgreSQL из настроек процесса.
+    """
     if repository is None:
         repository = PostgresPriceRepository(Settings().database_url)
     reader = repository
@@ -49,7 +77,12 @@ def create_app(*, repository: PriceReader | None = None) -> FastAPI:
         "/prices", response_model=list[PriceResponse], summary="Get all stored prices"
     )
     def get_prices(ticker: Ticker) -> list[IndexPrice]:
-        """Вернуть всю историю тикера, начиная с последней записи."""
+        """Возвращает всю историю от новых записей к старым или пустой список.
+
+        Аргументы
+
+        - `ticker` — обязательный query-параметр со значением `btc_usd` или `eth_usd`.
+        """
         return reader.history(ticker)
 
     @app.get(
@@ -59,7 +92,13 @@ def create_app(*, repository: PriceReader | None = None) -> FastAPI:
         summary="Get the latest stored price",
     )
     def get_latest_price(ticker: Ticker) -> IndexPrice:
-        """Вернуть последнюю цену тикера или ответить 404, если записей нет."""
+        """Возвращает последнюю сохранённую цену. Если записей ещё нет, отвечает HTTP
+        404.
+
+        Аргументы
+
+        - `ticker` — обязательный query-параметр со значением `btc_usd` или `eth_usd`.
+        """
         price = reader.latest(ticker)
         if price is None:
             raise HTTPException(
@@ -80,7 +119,15 @@ def create_app(*, repository: PriceReader | None = None) -> FastAPI:
             Query(alias="date", description="UTC calendar date in YYYY-MM-DD format"),
         ],
     ) -> list[IndexPrice]:
-        """Вернуть котировки тикера за указанные календарные сутки UTC."""
+        """Возвращает котировки от новых к старым за календарные сутки UTC.
+        Включает начало указанных суток и исключает начало следующих.
+
+        Аргументы
+
+        - `ticker` — обязательный query-параметр со значением `btc_usd` или `eth_usd`.
+        - `on_date` — календарная дата, передаваемая в query-параметре `date` в формате
+          `YYYY-MM-DD`.
+        """
         seconds_per_day = 24 * 60 * 60
         start = (on_date - date(1970, 1, 1)).days * seconds_per_day
         return reader.history(ticker, start=start, end=start + seconds_per_day)

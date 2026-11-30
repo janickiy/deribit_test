@@ -8,11 +8,24 @@ from deribit_service.domain import IndexPrice, Ticker
 
 class PostgresPriceRepository:
     def __init__(self, database_url: str) -> None:
-        """Сохранить строку подключения для выполнения запросов."""
+        """Сохраняет настройки подключения для последующих операций с котировками.
+
+        Аргументы
+
+        - `database_url` — строка подключения к PostgreSQL. При пустой строке
+          используются настройки libpq.
+        """
         self._database_url = database_url
 
     def save(self, quote: IndexPrice) -> bool:
-        """Вернуть True при записи первой котировки тикера за минуту наблюдения."""
+        """Записывает котировку, если у тикера ещё нет записи за минуту наблюдения.
+        Возвращает `True` при вставке и `False`, если запись за эту минуту уже есть.
+
+        Аргументы
+
+        - `quote` — наблюдение с тикером, ценой индекса в USD и временем в секундах
+          UNIX.
+        """
         with self._connect() as connection:
             result = connection.execute(
                 """
@@ -31,7 +44,17 @@ class PostgresPriceRepository:
         start: int | None = None,
         end: int | None = None,
     ) -> list[IndexPrice]:
-        """Вернуть котировки от новых к старым в диапазоне UNIX-секунд [start, end)."""
+        """Возвращает котировки от новых к старым. При отсутствии записей возвращает
+        пустой список.
+
+        Аргументы
+
+        - `ticker` — тикер индекса `btc_usd` или `eth_usd`.
+        - `start` — нижняя включительная граница в секундах UNIX. По умолчанию `None`
+          снимает нижнее ограничение.
+        - `end` — верхняя исключительная граница в секундах UNIX. По умолчанию `None`
+          снимает верхнее ограничение.
+        """
         conditions = [sql.SQL("ticker = %s")]
         values: list[str | int] = [ticker.value]
         if start is not None:
@@ -51,7 +74,13 @@ class PostgresPriceRepository:
             return [IndexPrice(ticker, price, timestamp) for price, timestamp in rows]
 
     def latest(self, ticker: Ticker) -> IndexPrice | None:
-        """Вернуть самое позднее наблюдение по тикеру или None."""
+        """Возвращает котировку с самым поздним временем наблюдения.
+        При пустой истории возвращает `None`.
+
+        Аргументы
+
+        - `ticker` — тикер индекса `btc_usd` или `eth_usd`.
+        """
         with self._connect() as connection:
             row = connection.execute(
                 """
@@ -69,12 +98,19 @@ class PostgresPriceRepository:
         return IndexPrice(ticker, price, timestamp)
 
     def _connect(self) -> psycopg.Connection:
-        """Открыть отдельное соединение PostgreSQL для операции хранилища."""
+        """Открывает отдельное соединение PostgreSQL с таймаутом подключения в пять секунд."""
         return psycopg.connect(self._database_url, connect_timeout=5)
 
 
 def apply_migrations(database_url: str) -> None:
-    """Применить новые SQL-миграции по порядку в одной транзакции."""
+    """Применяет новые SQL-миграции по порядку в одной транзакции.
+    Сохраняет применённые версии. Параллельно запущенные миграции одной схемы выполняются по очереди.
+
+    Аргументы
+
+    - `database_url` — строка подключения к PostgreSQL. При пустой строке используются
+      настройки libpq.
+    """
     migrations = files("deribit_service").joinpath("sql")
     sql_files = sorted(
         (entry for entry in migrations.iterdir() if entry.name.endswith(".sql")),

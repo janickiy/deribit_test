@@ -18,12 +18,27 @@ class DeribitUnavailable(DeribitError):
 
 class DeribitClient:
     def __init__(self, base_url: str, timeout_seconds: float) -> None:
-        """Настраивает адрес метода Deribit и общий тайм-аут HTTP-запроса."""
+        """Подготавливает адрес `public/get_index_price` и тайм-аут для запросов.
+
+        Аргументы
+
+        - `base_url` — базовый URL Deribit без пути к методу API,
+          например `https://www.deribit.com`.
+        - `timeout_seconds` — общий тайм-аут одного HTTP-запроса в секундах.
+        """
         self._index_price_url = f"{base_url.rstrip('/')}/api/v2/public/get_index_price"
         self._timeout = aiohttp.ClientTimeout(total=timeout_seconds)
 
     async def fetch(self, ticker: Ticker) -> IndexPrice:
-        """Возвращает индексную цену тикера и время её получения в UNIX-секундах."""
+        """Запрашивает текущую индексную цену у Deribit и возвращает `IndexPrice`.
+
+        Фиксирует время получения в UNIX-секундах по часам приложения.
+        При временном сбое выбрасывает `DeribitUnavailable`, при других ошибках — `DeribitError`.
+
+        Аргументы
+
+        - `ticker` — значение `Ticker` для индекса `btc_usd` или `eth_usd`.
+        """
         async with aiohttp.ClientSession(timeout=self._timeout) as session:
             try:
                 async with session.get(
@@ -61,7 +76,16 @@ class DeribitClient:
 
     @staticmethod
     def _index_price(payload: object) -> Decimal:
-        """Проверяет ответ JSON-RPC и извлекает положительную цену без округления."""
+        """Проверяет ответ JSON-RPC и возвращает конечную положительную цену.
+
+        Коды временных сбоев преобразует в `DeribitUnavailable`. Для других
+        ошибок и некорректного значения цены выбрасывает `DeribitError`.
+
+        Аргументы
+
+        - `payload` — декодированное тело ответа Deribit. Дробные числа
+          представлены как `Decimal`.
+        """
         if not isinstance(payload, dict) or payload.get("jsonrpc") != "2.0":
             raise DeribitError("Deribit returned an invalid JSON-RPC response")
 

@@ -10,16 +10,36 @@ from deribit_service.worker import create_celery
 
 
 def test_beat_schedules_each_ticker_for_independent_minute_collection(monkeypatch):
-    """Проверяет отдельное расписание и сохранение цены для каждого тикера."""
+    """Выполняет задачи из расписания Celery и проверяет, что для каждого тикера есть
+    отдельная поминутная задача, которая сохраняет котировку.
+
+    Аргументы
+
+    - `monkeypatch` — фикстура pytest для временной подмены запроса к Deribit и записи в
+      PostgreSQL.
+    """
 
     async def fetch(client: DeribitClient, ticker: Ticker) -> IndexPrice:
-        """Возвращает фиксированное наблюдение для переданного тикера."""
+        """Подменяет запрос к Deribit и возвращает наблюдение с фиксированной ценой и
+        временем.
+
+        Аргументы
+
+        - `client` — экземпляр клиента Deribit, чей метод подменён.
+        - `ticker` — тикер, который записывается в возвращаемое наблюдение.
+        """
         return IndexPrice(ticker, Decimal("524.12"), 1_780_000_001)
 
     saved = []
 
     def save(repository: PostgresPriceRepository, quote: IndexPrice) -> bool:
-        """Собирает записанные наблюдения в памяти для проверки."""
+        """Сохраняет наблюдение в тестовом списке и возвращает признак успешной записи.
+
+        Аргументы
+
+        - `repository` — экземпляр репозитория, чей метод временно подменён.
+        - `quote` — наблюдение, переданное задачей Celery на сохранение.
+        """
         saved.append(quote)
         return True
 
@@ -45,11 +65,27 @@ def test_beat_schedules_each_ticker_for_independent_minute_collection(monkeypatc
     ("error", "attempts"), [(DeribitUnavailable, 3), (DeribitError, 1)]
 )
 def test_collection_retries_only_transient_failures(monkeypatch, error, attempts: int):
-    """Проверяет число попыток сбора цены при временном и постоянном сбое."""
+    """Запускает задачу со сбоем Deribit и сравнивает фактическое число обращений с
+    ожидаемым.
+
+    Аргументы
+
+    - `monkeypatch` — фикстура pytest для подмены обращения к Deribit.
+    - `error` — класс исключения, которое выбрасывается при каждой попытке получить
+      цену.
+    - `attempts` — ожидаемое число обращений, включая первую попытку.
+    """
     tickers = []
 
     async def fetch(client: DeribitClient, ticker: Ticker) -> IndexPrice:
-        """Запоминает попытку и воспроизводит заданную ошибку Deribit."""
+        """Записывает тикер для подсчёта попыток и выбрасывает исключение, заданное
+        сценарием теста.
+
+        Аргументы
+
+        - `client` — экземпляр клиента Deribit, чей метод подменён.
+        - `ticker` — тикер, по которому имитируется сбой запроса.
+        """
         tickers.append(ticker)
         raise error("upstream error")
 

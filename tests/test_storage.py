@@ -15,7 +15,10 @@ from deribit_service.storage import PostgresPriceRepository, apply_migrations
 
 @pytest.fixture
 def database_url() -> Iterator[str]:
-    """Выдаёт параметры подключения к временной схеме и удаляет её после теста."""
+    """Создаёт отдельную схему PostgreSQL для теста и выдаёт строку подключения к ней.
+
+    После теста удаляет схему. Если `TEST_DATABASE_URL` не задана, пропускает тест.
+    """
     test_url = os.environ.get("TEST_DATABASE_URL")
     if not test_url:
         pytest.skip("Set TEST_DATABASE_URL to exercise PostgreSQL storage")
@@ -32,7 +35,14 @@ def database_url() -> Iterator[str]:
 
 @pytest.fixture
 def repository(database_url: str) -> PostgresPriceRepository:
-    """Применяет миграции и создаёт репозиторий в тестовой схеме."""
+    """Применяет миграции, чтобы тест мог читать и записывать цены в изолированной
+    схеме.
+
+    Аргументы
+
+    - `database_url` — строка подключения к PostgreSQL с путём поиска, ограниченным
+      тестовой схемой.
+    """
     apply_migrations(database_url)
     return PostgresPriceRepository(database_url)
 
@@ -40,7 +50,13 @@ def repository(database_url: str) -> PostgresPriceRepository:
 def test_history_and_latest_read_only_the_requested_ticker(
     repository: PostgresPriceRepository,
 ) -> None:
-    """Проверяет историю и последнюю цену с учётом выбранного тикера."""
+    """Записывает цены двух тикеров и проверяет, что история и последняя цена относятся
+    только к запрошенному тикеру.
+
+    Аргументы
+
+    - `repository` — репозиторий PostgreSQL, подключённый к пустой тестовой схеме.
+    """
     first = IndexPrice(Ticker.BTC_USD, Decimal("62317.1234567891234567"), 60)
     next_quote = IndexPrice(Ticker.BTC_USD, Decimal("62319.25"), 120)
 
@@ -56,7 +72,14 @@ def test_history_and_latest_read_only_the_requested_ticker(
 def test_history_uses_inclusive_start_and_exclusive_end(
     repository: PostgresPriceRepository,
 ) -> None:
-    """Проверяет каждую границу диапазона времени отдельно и вместе."""
+    """Записывает цены на границах диапазона и проверяет, что начало включается, а конец
+    исключается. Проверяет также запросы с одной границей.
+
+    Аргументы
+
+    - `repository` — репозиторий PostgreSQL, в который записываются наблюдения с
+      заданными UNIX-метками.
+    """
     before = IndexPrice(Ticker.BTC_USD, Decimal("62410"), 59)
     start = IndexPrice(Ticker.BTC_USD, Decimal("62420"), 60)
     end = IndexPrice(Ticker.BTC_USD, Decimal("62430"), 120)
@@ -71,7 +94,15 @@ def test_history_uses_inclusive_start_and_exclusive_end(
 def test_concurrent_writes_keep_one_observation_per_ticker_and_minute(
     repository: PostgresPriceRepository,
 ) -> None:
-    """Проверяет, что параллельные записи сохраняют одну цену за минуту на тикер."""
+    """Запускает две одновременные записи и проверяет, что для одного тикера за минуту
+    сохраняется только одна цена. Записи за другую минуту и по другому тикеру
+    допускаются.
+
+    Аргументы
+
+    - `repository` — репозиторий PostgreSQL, в котором проверяется уникальность цены по
+      тикеру и минуте.
+    """
     first = IndexPrice(Ticker.BTC_USD, Decimal("62430"), 90)
     second = IndexPrice(Ticker.BTC_USD, Decimal("62431"), 119)
 
@@ -87,7 +118,15 @@ def test_concurrent_writes_keep_one_observation_per_ticker_and_minute(
 def test_reapplying_migrations_preserves_prices(
     database_url: str, repository: PostgresPriceRepository
 ) -> None:
-    """Проверяет сохранность наблюдений при повторном запуске миграций."""
+    """Повторно применяет миграции и проверяет, что сохранённая цена остаётся доступной.
+
+    Аргументы
+
+    - `database_url` — строка подключения к схеме, на которой повторно запускаются
+      миграции.
+    - `repository` — репозиторий той же схемы для записи и чтения контрольного
+      наблюдения.
+    """
     quote = IndexPrice(Ticker.BTC_USD, Decimal("62500"), 12)
     repository.save(quote)
 
