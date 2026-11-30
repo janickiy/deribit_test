@@ -8,9 +8,11 @@ from deribit_service.domain import IndexPrice, Ticker
 
 class PostgresPriceRepository:
     def __init__(self, database_url: str) -> None:
+        """Сохранить строку подключения для выполнения запросов."""
         self._database_url = database_url
 
     def save(self, quote: IndexPrice) -> bool:
+        """Вернуть True при записи первой котировки тикера за минуту наблюдения."""
         with self._connect() as connection:
             result = connection.execute(
                 """
@@ -29,6 +31,7 @@ class PostgresPriceRepository:
         start: int | None = None,
         end: int | None = None,
     ) -> list[IndexPrice]:
+        """Вернуть котировки от новых к старым в диапазоне UNIX-секунд [start, end)."""
         conditions = [sql.SQL("ticker = %s")]
         values: list[str | int] = [ticker.value]
         if start is not None:
@@ -48,6 +51,7 @@ class PostgresPriceRepository:
             return [IndexPrice(ticker, price, timestamp) for price, timestamp in rows]
 
     def latest(self, ticker: Ticker) -> IndexPrice | None:
+        """Вернуть самое позднее наблюдение по тикеру или None."""
         with self._connect() as connection:
             row = connection.execute(
                 """
@@ -65,10 +69,12 @@ class PostgresPriceRepository:
         return IndexPrice(ticker, price, timestamp)
 
     def _connect(self) -> psycopg.Connection:
+        """Открыть отдельное соединение PostgreSQL для операции хранилища."""
         return psycopg.connect(self._database_url, connect_timeout=5)
 
 
 def apply_migrations(database_url: str) -> None:
+    """Применить новые SQL-миграции по порядку в одной транзакции."""
     migrations = files("deribit_service").joinpath("sql")
     sql_files = sorted(
         (entry for entry in migrations.iterdir() if entry.name.endswith(".sql")),

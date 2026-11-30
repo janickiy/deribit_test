@@ -10,12 +10,16 @@ from deribit_service.worker import create_celery
 
 
 def test_beat_schedules_each_ticker_for_independent_minute_collection(monkeypatch):
+    """Проверяет отдельное расписание и сохранение цены для каждого тикера."""
+
     async def fetch(client: DeribitClient, ticker: Ticker) -> IndexPrice:
+        """Возвращает фиксированное наблюдение для переданного тикера."""
         return IndexPrice(ticker, Decimal("524.12"), 1_780_000_001)
 
     saved = []
 
     def save(repository: PostgresPriceRepository, quote: IndexPrice) -> bool:
+        """Собирает записанные наблюдения в памяти для проверки."""
         saved.append(quote)
         return True
 
@@ -41,9 +45,11 @@ def test_beat_schedules_each_ticker_for_independent_minute_collection(monkeypatc
     ("error", "attempts"), [(DeribitUnavailable, 3), (DeribitError, 1)]
 )
 def test_collection_retries_only_transient_failures(monkeypatch, error, attempts: int):
+    """Проверяет число попыток сбора цены при временном и постоянном сбое."""
     tickers = []
 
     async def fetch(client: DeribitClient, ticker: Ticker) -> IndexPrice:
+        """Запоминает попытку и воспроизводит заданную ошибку Deribit."""
         tickers.append(ticker)
         raise error("upstream error")
 

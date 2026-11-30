@@ -18,10 +18,12 @@ class DeribitUnavailable(DeribitError):
 
 class DeribitClient:
     def __init__(self, base_url: str, timeout_seconds: float) -> None:
+        """Настраивает адрес метода Deribit и общий тайм-аут HTTP-запроса."""
         self._index_price_url = f"{base_url.rstrip('/')}/api/v2/public/get_index_price"
         self._timeout = aiohttp.ClientTimeout(total=timeout_seconds)
 
     async def fetch(self, ticker: Ticker) -> IndexPrice:
+        """Возвращает индексную цену тикера и время её получения в UNIX-секундах."""
         async with aiohttp.ClientSession(timeout=self._timeout) as session:
             try:
                 async with session.get(
@@ -59,6 +61,7 @@ class DeribitClient:
 
     @staticmethod
     def _index_price(payload: object) -> Decimal:
+        """Проверяет ответ JSON-RPC и извлекает положительную цену без округления."""
         if not isinstance(payload, dict) or payload.get("jsonrpc") != "2.0":
             raise DeribitError("Deribit returned an invalid JSON-RPC response")
 

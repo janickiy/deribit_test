@@ -12,6 +12,7 @@ from .storage import PostgresPriceRepository
 
 
 def create_celery(settings: Settings | None = None) -> Celery:
+    """Создаёт приложение Celery с поминутным расписанием сбора цен в UTC."""
     settings = settings if settings is not None else Settings()
     app = Celery("deribit", broker=settings.celery_broker_url, set_as_current=False)
 
@@ -25,6 +26,7 @@ def create_celery(settings: Settings | None = None) -> Celery:
         time_limit=25,
     )
     def collect_index_price(ticker: str) -> bool:
+        """Получает цену тикера и сообщает, добавилась ли запись в PostgreSQL."""
         client = DeribitClient(
             settings.deribit_base_url, settings.deribit_timeout_seconds
         )
@@ -51,6 +53,7 @@ def create_celery(settings: Settings | None = None) -> Celery:
 
 
 def main() -> int | None:
+    """Запускает Celery с аргументами командной строки."""
     return create_celery().start(sys.argv[1:])
 
 

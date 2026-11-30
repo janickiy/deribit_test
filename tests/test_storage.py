@@ -15,6 +15,7 @@ from deribit_service.storage import PostgresPriceRepository, apply_migrations
 
 @pytest.fixture
 def database_url() -> Iterator[str]:
+    """Выдаёт параметры подключения к временной схеме и удаляет её после теста."""
     test_url = os.environ.get("TEST_DATABASE_URL")
     if not test_url:
         pytest.skip("Set TEST_DATABASE_URL to exercise PostgreSQL storage")
@@ -31,6 +32,7 @@ def database_url() -> Iterator[str]:
 
 @pytest.fixture
 def repository(database_url: str) -> PostgresPriceRepository:
+    """Применяет миграции и создаёт репозиторий в тестовой схеме."""
     apply_migrations(database_url)
     return PostgresPriceRepository(database_url)
 
@@ -38,6 +40,7 @@ def repository(database_url: str) -> PostgresPriceRepository:
 def test_history_and_latest_read_only_the_requested_ticker(
     repository: PostgresPriceRepository,
 ) -> None:
+    """Проверяет историю и последнюю цену с учётом выбранного тикера."""
     first = IndexPrice(Ticker.BTC_USD, Decimal("62317.1234567891234567"), 60)
     next_quote = IndexPrice(Ticker.BTC_USD, Decimal("62319.25"), 120)
 
@@ -53,6 +56,7 @@ def test_history_and_latest_read_only_the_requested_ticker(
 def test_history_uses_inclusive_start_and_exclusive_end(
     repository: PostgresPriceRepository,
 ) -> None:
+    """Проверяет каждую границу диапазона времени отдельно и вместе."""
     before = IndexPrice(Ticker.BTC_USD, Decimal("62410"), 59)
     start = IndexPrice(Ticker.BTC_USD, Decimal("62420"), 60)
     end = IndexPrice(Ticker.BTC_USD, Decimal("62430"), 120)
@@ -67,6 +71,7 @@ def test_history_uses_inclusive_start_and_exclusive_end(
 def test_concurrent_writes_keep_one_observation_per_ticker_and_minute(
     repository: PostgresPriceRepository,
 ) -> None:
+    """Проверяет, что параллельные записи сохраняют одну цену за минуту на тикер."""
     first = IndexPrice(Ticker.BTC_USD, Decimal("62430"), 90)
     second = IndexPrice(Ticker.BTC_USD, Decimal("62431"), 119)
 
@@ -82,6 +87,7 @@ def test_concurrent_writes_keep_one_observation_per_ticker_and_minute(
 def test_reapplying_migrations_preserves_prices(
     database_url: str, repository: PostgresPriceRepository
 ) -> None:
+    """Проверяет сохранность наблюдений при повторном запуске миграций."""
     quote = IndexPrice(Ticker.BTC_USD, Decimal("62500"), 12)
     repository.save(quote)
 
